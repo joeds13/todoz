@@ -46,7 +46,8 @@ i a I A           type here
 o O               new todo below/above
 Tab  Shift-Tab    indent/outdent (while typing)
 >> <<             indent/outdent
-dd yy cc          cut, copy, change a line
+dd yy             cut, copy a todo and its sub-items
+cc                change a line
 p P               paste below/above, in any file
 d y c + motion    the same for part of a line
 x D C             delete a character, delete/change to the end

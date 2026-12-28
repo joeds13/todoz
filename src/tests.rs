@@ -325,7 +325,7 @@ fn todos_move_between_files() {
 
     // From the list, at the end, and indented as that file is.
     let mut test = Test::new(&files);
-    test.keys("Vjjd⇥j");
+    test.keys("dd⇥j");
     assert!(test.screen().contains("p paste"));
     test.keys("p");
     assert_eq!(test.file("a"), "four\n");
@@ -335,7 +335,7 @@ fn todos_move_between_files() {
     // In the todos, below the cursor. Undo is separate for each file.
     let mut test = Test::new(&files);
     test.keys("jdd⇥j⏎p");
-    assert_eq!(test.file("b"), "x\n  two\n  y\n");
+    assert_eq!(test.file("b"), "x\n  two\n    three\n  y\n");
     test.keys("u⇥k⏎u");
     assert_eq!(
         (test.file("a"), test.file("b")),
@@ -358,6 +358,26 @@ fn todos_move_between_files() {
         (test.file("a"), test.file("b")),
         ("three\n".into(), "one\n  two\n".into())
     );
+}
+
+#[test]
+fn sub_items_go_with_their_todo() {
+    let list = "a\n\tb\n\t\tc\n\td\ne\n\tf\n";
+    check(list, "dd", "e\n\tf\n");
+    check(list, "ddp", "e\n\tf\na\n\tb\n\t\tc\n\td\n");
+    check(list, "yyGp", &format!("{list}a\n\tb\n\t\tc\n\td\n"));
+    check(list, "Vd", "e\n\tf\n");
+    check(list, "jdd", "a\n\td\ne\n\tf\n"); // c is b's own sub-item
+    check(list, "jjdd", "a\n\tb\n\td\ne\n\tf\n");
+    check(list, "jjjdd", "a\n\tb\n\t\tc\ne\n\tf\n");
+    check(list, "jjjVjd", "a\n\tb\n\t\tc\n"); // the selection ends on e, so f goes too
+
+    // Pasting doesn't come between a todo and its sub-items either.
+    check(list, "4jddggp", list);
+    check(list, "4jddggjp", list);
+    check(list, "4jddgg3jP", "e\n\tf\na\n\tb\n\t\tc\n\td\n");
+    check(list, "Gddggp", "a\n\tf\n\tb\n\t\tc\n\td\ne\n");
+    check(list, "ccX⎋", "X\n\tb\n\t\tc\n\td\ne\n\tf\n");
 }
 
 #[test]

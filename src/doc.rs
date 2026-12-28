@@ -434,6 +434,31 @@ impl Doc {
         self.cur = Pos { row, col: 0 };
     }
 
+    /// The last of the sub-items that belong to any of these lines, or `to`.
+    pub fn with_sub_items(&self, from: usize, to: usize) -> usize {
+        let depths = self.depths();
+        let top = depths[from..=to].iter().min().copied().unwrap_or(0);
+        let below = depths[to + 1..].iter().take_while(|&&d| d > top);
+        to + below.count()
+    }
+
+    /// Where to paste below or above a line without coming between a todo and
+    /// its sub-items.
+    pub fn put_row(&self, row: usize, after: bool, lines: &[(Line, usize)]) -> usize {
+        let depths = self.depths();
+        let top = lines.iter().map(|l| l.1).min().unwrap_or(0);
+        if after {
+            let below = depths[row + 1..].iter().take_while(|&&d| d > top);
+            row + 1 + below.count()
+        } else {
+            row - depths[1..=row]
+                .iter()
+                .rev()
+                .take_while(|&&d| d > top)
+                .count()
+        }
+    }
+
     /// Lines to paste somewhere else, with how deep each is nested.
     pub fn copy_lines(&self, from: usize, to: usize) -> Vec<(Line, usize)> {
         let lines = self.lines.iter().cloned().zip(self.depths());

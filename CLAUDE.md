@@ -36,6 +36,7 @@ cargo test --locked vim_operators   # one test, by name
 
 - The file format is only lines and indented lines. Bullets and boxes are drawn, never written. A file's own indentation, line endings and symlink are kept.
 - Saving must never overwrite someone else's edit. `App::handle` calls `sync_current` before applying a key, then saves after it. If the cursor's line has gone, the key is dropped, so that half a `dd` can't delete another todo.
+- Cutting and copying whole lines takes their sub-items too (`Doc::with_sub_items`), and pasting never lands between a todo and its sub-items (`Doc::put_row`). `cc`, `>>` and `<<` only affect the lines themselves.
 - Blank lines are left out on reading and writing. An empty line exists only in memory, while it's being typed. Ones added by another program are hidden but not rewritten until the next edit.
 - `Pos.col` is a byte offset into `Line::text` (after the indentation) and always on a grapheme boundary. Move with `doc::prev`, `doc::next` and `doc::snap`, not arithmetic.
 - Call `App::edit` (or `Doc::checkpoint`) before a change: that makes the undo step.

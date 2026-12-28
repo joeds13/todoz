@@ -32,7 +32,9 @@ To add a repo to the list, create a `.todo.md` in it. If you have a `~/.todo.md`
 | `h` `j` `k` `l` `w` `b` `e` `0` `$` `gg` `G` `Ctrl-d` `Ctrl-u` | move |
 | `i` `a` `I` `A` `o` `O` | type; `Tab` and `Shift-Tab` indent while typing |
 | `>>` `<<` | indent, outdent |
-| `dd` `yy` `cc` `p` `P` | cut, copy, change and paste lines |
+| `dd` `yy` | cut, copy a todo and its sub-items |
+| `p` `P` | paste below, above |
+| `cc` | change a line |
 | `d` `y` `c` with a motion, `x` `D` `C` | the same for part of a line |
 | `V` | select lines |
 | `u` `Ctrl-r` | undo, redo |
@@ -41,6 +43,7 @@ To add a repo to the list, create a `.todo.md` in it. If you have a `~/.todo.md`
 
 Most take a count, such as `3dd`. With the mouse you can click a repo or a todo, drag to select lines, and scroll.
 
+- **Sub-items:** these go with their todo when you cut or copy it. A sub-item can also be cut or copied by itself, and pasting never splits a todo from its sub-items.
 - **Moving todos between files:** cut with `dd`, or select with `V` or the mouse and press `d`. Then choose another repo and press `p`: from the list it adds to the end of the file, and in the todos it pastes below the cursor. Sub-items take on that file's indentation.
 - **Other editors:** changes made elsewhere show up within a second. If one replaces something you wanted, `u` brings it back.
 - **Blank lines:** these are removed from a file when you open it. Any added elsewhere after that are hidden, and go the next time you change something.

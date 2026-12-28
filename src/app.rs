@@ -653,9 +653,14 @@ impl App {
         self.register = register;
     }
 
-    /// Applies an operator to whole lines.
+    /// Applies an operator to whole lines. Cutting and copying include their
+    /// sub-items.
     fn lines_op(&mut self, op: char, from: usize, to: usize) {
         self.set_mode(Mode::Normal);
+        let to = match op {
+            'd' | 'y' => self.docs[self.current].with_sub_items(from, to),
+            _ => to,
+        };
         if op == 'y' {
             let doc = &mut self.docs[self.current];
             doc.cur.row = from;
@@ -748,7 +753,7 @@ impl App {
         match &self.register {
             Register::Lines(lines) if lines.is_empty() => {}
             Register::Lines(lines) => {
-                let row = doc.cur.row + usize::from(after);
+                let row = doc.put_row(doc.cur.row, after, lines);
                 doc.put_lines(row, &vec![lines.as_slice(); n].concat());
             }
             Register::Chars(text) => {
