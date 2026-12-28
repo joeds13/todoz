@@ -41,6 +41,7 @@ To add a repo to the list, create a `.todo.md` in it. If you have a `~/.todo.md`
 
 Most take a count, such as `3dd`. With the mouse you can click a repo or a todo, drag to select lines, and scroll.
 
+- **Moving todos between files:** cut with `dd`, or select with `V` or the mouse and press `d`. Then choose another repo and press `p`: from the list it adds to the end of the file, and in the todos it pastes below the cursor. Sub-items take on that file's indentation.
 - **Other editors:** changes made elsewhere show up within a second. If one replaces something you wanted, `u` brings it back.
 - **Blank lines:** these are removed from a file when you open it. Any added elsewhere after that are hidden, and go the next time you change something.
 - **Git:** you're warned if your global git ignore doesn't cover `.todo.md`.

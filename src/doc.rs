@@ -251,25 +251,24 @@ impl Doc {
 
     // ── Indentation ─────────────────────────────────────────────────────────
 
-    /// One level of indentation: whatever the file already uses, else a tab.
-    fn unit(&self) -> String {
+    /// One level of indentation in this file, if it has any.
+    fn own_unit(&self) -> Option<String> {
         let indents = || self.lines.iter().map(|l| l.indent.as_str());
         if indents().any(|i| i.starts_with('\t')) {
-            return "\t".into();
+            return Some("\t".into());
         }
         let spaces = indents().map(str::len).filter(|&n| n > 0).min();
-        spaces.map_or("\t".into(), |n| " ".repeat(n))
+        spaces.map(|n| " ".repeat(n))
+    }
+
+    fn unit(&self) -> String {
+        self.own_unit().unwrap_or("\t".into())
     }
 
     /// How deep each line is nested.
     pub fn depths(&self) -> Vec<usize> {
         let unit = self.unit();
-        let spaces = if unit == "\t" { 4 } else { unit.len() };
-        let depth = |l: &Line| {
-            let tabs = l.indent.matches('\t').count();
-            tabs + (l.indent.len() - tabs).div_ceil(spaces)
-        };
-        self.lines.iter().map(depth).collect()
+        self.lines.iter().map(|l| depth(&l.indent, &unit)).collect()
     }
 
     pub fn indent(&mut self, row: usize) {
@@ -435,14 +434,35 @@ impl Doc {
         self.cur = Pos { row, col: 0 };
     }
 
-    pub fn remove_lines(&mut self, from: usize, to: usize) -> Vec<Line> {
-        let removed = self.lines.drain(from..=to).collect();
+    /// Lines to paste somewhere else, with how deep each is nested.
+    pub fn copy_lines(&self, from: usize, to: usize) -> Vec<(Line, usize)> {
+        let lines = self.lines.iter().cloned().zip(self.depths());
+        lines.skip(from).take(to + 1 - from).collect()
+    }
+
+    /// Inserts copied lines, indented the way this file is.
+    pub fn put_lines(&mut self, row: usize, lines: &[(Line, usize)]) {
+        let unit = self.own_unit();
+        let convert = |(line, nested): &(Line, usize)| {
+            let mut line = line.clone();
+            if let Some(unit) = &unit {
+                let same_kind = line.indent.contains('\t') == (unit == "\t");
+                if !same_kind || depth(&line.indent, unit) != *nested {
+                    line.indent = unit.repeat(*nested);
+                }
+            }
+            line
+        };
+        self.insert_lines(row, lines.iter().map(convert).collect());
+    }
+
+    pub fn remove_lines(&mut self, from: usize, to: usize) {
+        self.lines.drain(from..=to);
         if self.lines.is_empty() {
             self.lines.push(Line::default());
         }
         self.cur = Pos { row: from, col: 0 };
         self.clamp();
-        removed
     }
 
     /// Inserts text from the clipboard, which may be several lines.
@@ -470,6 +490,12 @@ impl Doc {
         self.text_mut().push_str(&rest);
         self.clamp(); // the pieces may have joined into one grapheme
     }
+}
+
+fn depth(indent: &str, unit: &str) -> usize {
+    let spaces = if unit == "\t" { 4 } else { unit.len() };
+    let tabs = indent.matches('\t').count();
+    tabs + (indent.len() - tabs).div_ceil(spaces)
 }
 
 /// The lines that aren't blank, and whether any were.

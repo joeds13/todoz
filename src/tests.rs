@@ -320,6 +320,52 @@ fn the_global_list_opens_from_anywhere() {
 }
 
 #[test]
+fn todos_move_between_files() {
+    let files = [("a", "one\n\ttwo\n\t\tthree\nfour\n"), ("b", "x\n  y\n")];
+
+    // From the list, at the end, and indented as that file is.
+    let mut test = Test::new(&files);
+    test.keys("Vjjd⇥j");
+    assert!(test.screen().contains("p paste"));
+    test.keys("p");
+    assert_eq!(test.file("a"), "four\n");
+    assert_eq!(test.file("b"), "x\n  y\none\n  two\n    three\n");
+    assert!(test.screen().contains("• two"));
+
+    // In the todos, below the cursor. Undo is separate for each file.
+    let mut test = Test::new(&files);
+    test.keys("jdd⇥j⏎p");
+    assert_eq!(test.file("b"), "x\n  two\n  y\n");
+    test.keys("u⇥k⏎u");
+    assert_eq!(
+        (test.file("a"), test.file("b")),
+        (files[0].1.into(), files[1].1.into())
+    );
+
+    // With the mouse, into an empty file.
+    let mut test = Test::new(&[("a", "one\n  two\nthree\n"), ("b", "")]);
+    let (editor, sidebar) = (test.app.view.editor, test.app.view.sidebar);
+    test.click(editor.x, editor.y);
+    test.mouse(
+        MouseEventKind::Drag(MouseButton::Left),
+        editor.x,
+        editor.y + 1,
+    );
+    test.keys("d");
+    test.click(sidebar.x + 1, sidebar.y + 1);
+    test.keys("p");
+    assert_eq!(
+        (test.file("a"), test.file("b")),
+        ("three\n".into(), "one\n  two\n".into())
+    );
+}
+
+#[test]
+fn putting_back_the_only_sub_item_keeps_its_indentation() {
+    check("a\n  b\n", "jddp", "a\n  b\n");
+}
+
+#[test]
 fn pasting_and_copying() {
     let mut test = Test::new(&[("a", "a\n")]);
     test.keys("o");

@@ -36,7 +36,8 @@ pub enum Focus {
 
 enum Register {
     Chars(String),
-    Lines(Vec<Line>),
+    /// With how deep each is nested, as the next file may indent differently.
+    Lines(Vec<(Line, usize)>),
 }
 
 /// Where things were last drawn, to work out what the mouse is over.
@@ -377,6 +378,7 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => self.select(self.current.saturating_sub(1)),
             KeyCode::Char('g') | KeyCode::Home => self.select(0),
             KeyCode::Char('G') | KeyCode::End => self.select(last),
+            KeyCode::Char('p' | 'P') => self.put_at_end(),
             KeyCode::Enter | KeyCode::Char('l' | 'i') | KeyCode::Right => {
                 self.set_focus(Focus::Editor);
             }
@@ -644,7 +646,7 @@ impl App {
             Register::Chars(text) => text.clone(),
             Register::Lines(lines) => lines
                 .iter()
-                .map(|l| format!("{}{}\n", l.indent, l.text))
+                .map(|(l, _)| format!("{}{}\n", l.indent, l.text))
                 .collect(),
         };
         term::copy(&mut self.escapes, &text);
@@ -657,7 +659,7 @@ impl App {
         if op == 'y' {
             let doc = &mut self.docs[self.current];
             doc.cur.row = from;
-            let lines = doc.lines[from..=to].to_vec();
+            let lines = doc.copy_lines(from, to);
             if lines.len() > 1 {
                 self.message = Some(format!("{} lines copied", lines.len()));
             }
@@ -666,9 +668,13 @@ impl App {
         }
         let Some(doc) = self.edit() else { return };
         match op {
-            'd' => self.register = Register::Lines(doc.remove_lines(from, to)),
+            'd' => {
+                let cut = doc.copy_lines(from, to);
+                doc.remove_lines(from, to);
+                self.register = Register::Lines(cut);
+            }
             'c' => {
-                let removed = doc.lines[from..=to].to_vec();
+                let removed = doc.copy_lines(from, to);
                 doc.lines.drain(from + 1..=to);
                 doc.lines[from].text.clear();
                 doc.cur = Pos { row: from, col: 0 };
@@ -743,7 +749,7 @@ impl App {
             Register::Lines(lines) if lines.is_empty() => {}
             Register::Lines(lines) => {
                 let row = doc.cur.row + usize::from(after);
-                doc.insert_lines(row, vec![lines.as_slice(); n].concat());
+                doc.put_lines(row, &vec![lines.as_slice(); n].concat());
             }
             Register::Chars(text) => {
                 if after {
@@ -754,6 +760,29 @@ impl App {
             }
         }
         self.clamp();
+        self.remember_column();
+    }
+
+    pub fn can_put(&self) -> bool {
+        !matches!(&self.register, Register::Lines(lines) if lines.is_empty())
+    }
+
+    /// Pastes from the list: adds to the end of the chosen file.
+    fn put_at_end(&mut self) {
+        if !self.can_put() {
+            return;
+        }
+        let Some(doc) = self.docs.get_mut(self.current).filter(|d| d.editable()) else {
+            return;
+        };
+        doc.checkpoint();
+        let end = doc.lines.len();
+        match &self.register {
+            Register::Lines(lines) => doc.put_lines(end, lines),
+            Register::Chars(text) => doc.insert_lines(end, vec![Line::parse(text)]),
+        }
+        let name = self.name(&self.docs[self.current]);
+        self.message = Some(format!("Pasted at the end of {name}"));
         self.remember_column();
     }
 
