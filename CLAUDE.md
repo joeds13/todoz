@@ -29,6 +29,7 @@ cargo test --locked vim_operators   # one test, by name
 - **`doc.rs`**: one file's lines, cursor, undo history and disk state. All text editing is here, with no knowledge of modes or keys.
 - **`app.rs`**: modes, focus, and turning keys and mouse events into `Doc` calls.
 - **`ui.rs`**: wraps lines into `Row`s and draws them. It writes the areas, rows and scroll position back to `app.view`, which mouse handling uses to work out what was clicked.
+- **`width.rs`**: how many columns text takes, and wrapping and drawing by that.
 - **`term.rs`**: setup, restore and escape sequences (OSC 7, 22 and 52, the Kitty keyboard protocol). `App` never writes to the terminal: it appends to `app.escapes`, which tests can inspect.
 - **`tests.rs`**: drives the whole app with keys against temporary files and a `TestBackend`. `check(before, keys, after)` covers most editing behaviour, and a seeded random-key test looks for panics.
 
@@ -39,6 +40,7 @@ cargo test --locked vim_operators   # one test, by name
 - Cutting and copying whole lines takes their sub-items too (`Doc::with_sub_items`), and pasting never lands between a todo and its sub-items (`Doc::put_row`). `cc`, `>>` and `<<` only affect the lines themselves.
 - Blank lines are left out on reading and writing. An empty line exists only in memory, while it's being typed. Ones added by another program are hidden but not rewritten until the next edit.
 - `Pos.col` is a byte offset into `Line::text` (after the indentation) and always on a grapheme boundary. Move with `doc::prev`, `doc::next` and `doc::snap`, not arithmetic.
+- Terminals disagree about the width of emoji and other combined characters, so `main.rs` asks the terminal (`term::measure`) and `app.widths` remembers. Measure and draw todo text and repo names through `Widths`, never `unicode-width` or a ratatui `Span`, and keep working if the terminal never answers.
 - Call `App::edit` (or `Doc::checkpoint`) before a change: that makes the undo step.
 - Drawing must cope with any window size, including 1x1.
 

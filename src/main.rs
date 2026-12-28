@@ -6,6 +6,7 @@ mod term;
 #[cfg(test)]
 mod tests;
 mod ui;
+mod width;
 
 use std::{
     env,
@@ -18,12 +19,15 @@ use anyhow::{Context, Result, ensure};
 use clap::Parser;
 use crossterm::{
     event, queue,
-    terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate},
+    terminal::{BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate},
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
 
 /// How often to look for changes made by other programs.
 const TICK: Duration = Duration::from_secs(1);
+
+/// How long to spend measuring characters before drawing.
+const MEASURE_LIMIT: Duration = Duration::from_millis(200);
 
 /// A small terminal editor for the .todo.md files in your repos.
 #[derive(Parser)]
@@ -54,15 +58,27 @@ fn run(app: &mut app::App) -> io::Result<()> {
     let mut out = io::stdout();
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
     let mut ticked = Instant::now();
+    let mut asking = true;
     while !app.quit {
+        let measured = asking && measure(app, &mut asking);
         out.write_all(std::mem::take(&mut app.escapes).as_bytes())?;
         queue!(out, BeginSynchronizedUpdate)?;
+        if measured {
+            // Draw it all again. Terminal::clear would need another answer from
+            // the terminal, and there may not be one.
+            queue!(out, Clear(ClearType::All))?;
+            terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
+        }
         terminal.draw(|frame| ui::draw(frame, app))?;
         queue!(out, EndSynchronizedUpdate)?;
         out.flush()?;
 
         // Handle everything that has arrived before drawing again.
-        let mut wait = TICK.saturating_sub(ticked.elapsed());
+        let mut wait = if measured {
+            Duration::ZERO // there may be more to measure
+        } else {
+            TICK.saturating_sub(ticked.elapsed())
+        };
         while !app.quit && event::poll(wait)? {
             app.handle(event::read()?);
             wait = Duration::ZERO;
@@ -73,6 +89,26 @@ fn run(app: &mut app::App) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Asks the terminal about characters it hasn't drawn before. Returns whether
+/// it did, as that writes over the screen. Stops asking if there's no answer.
+fn measure(app: &mut app::App, asking: &mut bool) -> bool {
+    let unknown = app.unknown_widths();
+    let started = Instant::now();
+    for grapheme in &unknown {
+        match term::measure(grapheme) {
+            Ok(Some(width)) => app.widths.learn(grapheme, width),
+            // It wrapped, so the window is tiny. Any answer will do.
+            Ok(None) => app.widths.learn(grapheme, 1),
+            Err(_) => *asking = false,
+        }
+        // Over a slow connection, leave the rest until after drawing.
+        if !*asking || started.elapsed() > MEASURE_LIMIT {
+            break;
+        }
+    }
+    !unknown.is_empty()
 }
 
 /// The shell expands ~, but environment variables set elsewhere may keep it.

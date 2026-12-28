@@ -6,13 +6,14 @@ use std::{fmt::Write as _, io, path::Path};
 use crossterm::{
     Command,
     clipboard::CopyToClipboard,
-    cursor::{SetCursorStyle, Show},
+    cursor::{self, MoveTo, SetCursorStyle, Show},
     event::{
         DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
         EnableFocusChange, EnableMouseCapture, KeyboardEnhancementFlags,
         PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
     },
-    execute,
+    execute, queue,
+    style::Print,
     terminal::{
         EnterAlternateScreen, LeaveAlternateScreen, SetTitle, disable_raw_mode, enable_raw_mode,
     },
@@ -63,11 +64,20 @@ fn restore() {
         DisableBracketedPaste,
         DisableMouseCapture,
         SetCursorStyle::DefaultUserShape,
-        crossterm::style::Print(reset),
+        Print(reset),
         LeaveAlternateScreen,
         Show,
     );
     let _ = disable_raw_mode();
+}
+
+/// Finds how wide a character is by writing it and seeing how far the cursor
+/// goes. This leaves it on the top row, for the caller to clear.
+pub fn measure(grapheme: &str) -> io::Result<Option<usize>> {
+    let mut out = io::stdout();
+    queue!(out, MoveTo(0, 0), Print(grapheme))?;
+    let (column, row) = cursor::position()?;
+    Ok((row == 0).then_some(column.into()))
 }
 
 fn push(out: &mut String, command: &impl Command) {

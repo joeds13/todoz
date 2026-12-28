@@ -223,6 +223,35 @@ fn the_mouse_selects_files_and_places_the_cursor() {
 }
 
 #[test]
+fn emoji_line_up_however_wide_the_terminal_draws_them() {
+    for wide in [2, 6] {
+        let mut test = Test::new(&[("a", "👩‍👩‍👧ab ❤️ c\n"), ("👍🏽", "")]);
+        test.app.widths.learn("👩‍👩‍👧", wide);
+        test.app.widths.learn("👍🏽", wide);
+        test.terminal.clear().unwrap(); // as after measuring
+        test.draw();
+        let (editor, sidebar) = (test.app.view.editor, test.app.view.sidebar);
+        let x = editor.x + 2 + wide as u16;
+        let buffer = test.terminal.backend().buffer();
+        assert_eq!(buffer[(x, editor.y)].symbol(), "a");
+        assert_eq!(buffer[(x - 1, editor.y)].symbol(), " ");
+        assert_eq!(buffer[(sidebar.right() - 2, sidebar.y + 1)].symbol(), "0");
+
+        // Anywhere on the emoji is the emoji, and it's one character.
+        test.click(x - 1, editor.y);
+        assert_eq!(test.app.docs[0].cur.col, 0);
+        test.keys("l");
+        test.terminal
+            .backend_mut()
+            .assert_cursor_position((x, editor.y));
+        test.keys("x0x");
+        assert_eq!(test.file("a"), "b ❤️ c\n");
+        test.keys("$bi👍🏽⌫⎋");
+        assert_eq!(test.file("a"), "b ❤️ c\n");
+    }
+}
+
+#[test]
 fn the_wheel_scrolls_and_typing_comes_back() {
     let content: String = (0..50).map(|i| format!("todo {i}\n")).collect();
     let mut test = Test::new(&[("a", &content)]);

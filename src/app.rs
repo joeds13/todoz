@@ -1,6 +1,7 @@
 //! What's open and how keys and the mouse change it.
 
 use std::{
+    collections::HashSet,
     io,
     path::{Path, PathBuf},
 };
@@ -14,6 +15,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::{
     doc::{self, Doc, Line, Pos, Sync},
     git, scan, term, ui,
+    width::Widths,
 };
 
 const MAX_COUNT: usize = 9999;
@@ -65,6 +67,7 @@ pub struct App {
     pub help: bool,
     pub quit: bool,
     pub view: View,
+    pub widths: Widths,
     /// Escape sequences to send to the terminal.
     pub escapes: String,
     count: Option<usize>,
@@ -119,6 +122,7 @@ impl App {
             help: false,
             quit: false,
             view: View::default(),
+            widths: Widths::default(),
             escapes: String::new(),
             count: None,
             pending: None,
@@ -133,6 +137,17 @@ impl App {
 
     pub fn doc(&self) -> Option<&Doc> {
         self.docs.get(self.current)
+    }
+
+    /// Characters on show that the terminal should be asked the width of.
+    pub fn unknown_widths(&self) -> Vec<String> {
+        let names: Vec<String> = self.docs.iter().map(|d| self.name(d)).collect();
+        let lines = self.doc().into_iter().flat_map(|d| &d.lines);
+        let mut found = HashSet::new();
+        for text in names.iter().chain(lines.map(|l| &l.text)) {
+            self.widths.unknown(text, &mut found);
+        }
+        found.into_iter().map(str::to_owned).collect()
     }
 
     /// The todo file's folder, relative to the root.
@@ -908,7 +923,7 @@ impl App {
         // The rows may be from before the last change.
         let text = doc.lines.get(row.line)?.text.get(row.start..row.end)?;
         let x = usize::from(at.x - area.x).saturating_sub(row.x);
-        let mut col = ui::column_at(text, x);
+        let mut col = self.widths.column_at(text, x);
         if col == text.len() && row.wraps {
             col = doc::prev(text, col); // the end belongs to the next row
         }
