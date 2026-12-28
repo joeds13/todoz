@@ -1,0 +1,31 @@
+[package]
+name = "todoz"
+version = "2026.0.0"
+edition = "2024"
+description = "A small terminal editor for the .todo.md files in your repos"
+license = "MIT"
+repository = "https://github.com/joeds13/todoz"
+publish = false
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env"] }
+crossterm = { version = "0.29", features = ["osc52"] }
+ignore = "0.4"
+ratatui = "0.30"
+tempfile = "3"
+unicode-segmentation = "1"
+unicode-width = "0.2"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Terminal coordinates are u16 and everything else is usize.
+cast_possible_truncation = "allow"
+format_collect = "allow"
+
+[profile.release]
+strip = true
+lto = "thin"

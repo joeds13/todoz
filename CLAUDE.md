@@ -1,0 +1,50 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+todoz is a ratatui terminal editor for the `.todo.md` files below `~/Git` (or `TODOZ_ROOT`, or a path argument), plus an optional global `~/.todo.md`. The README has the user-facing behaviour and keys.
+
+## Commands
+
+Tools and tasks come from `mise.toml`:
+
+```sh
+mise run dev         # run from source
+mise run check       # all pre-commit hooks: gitleaks, actionlint, fmt, clippy (-D warnings), tests
+mise run audit       # cargo deny: advisories and licences (CI runs this too, pre-commit doesn't)
+mise run changelog   # preview the next release's notes
+cargo test --locked vim_operators   # one test, by name
+```
+
+`prek run --all-files` only sees files git knows about, so `git add` new ones first.
+
+**Running the app edits real files.** Opening a file, including by moving through the sidebar or just starting up, removes its blank lines on disk. To try a build, point it at copies, with `HOME` changed too because of the global list: `cargo build && HOME=/tmp/x target/debug/todoz` (cargo itself needs the real `HOME`).
+
+## Architecture
+
+`main.rs` loops: send `app.escapes`, draw, handle every waiting event, and `tick` once a second.
+
+- **`doc.rs`**: one file's lines, cursor, undo history and disk state. All text editing is here, with no knowledge of modes or keys.
+- **`app.rs`**: modes, focus, and turning keys and mouse events into `Doc` calls.
+- **`ui.rs`**: wraps lines into `Row`s and draws them. It writes the areas, rows and scroll position back to `app.view`, which mouse handling uses to work out what was clicked.
+- **`term.rs`**: setup, restore and escape sequences (OSC 7, 22 and 52, the Kitty keyboard protocol). `App` never writes to the terminal: it appends to `app.escapes`, which tests can inspect.
+- **`tests.rs`**: drives the whole app with keys against temporary files and a `TestBackend`. `check(before, keys, after)` covers most editing behaviour, and a seeded random-key test looks for panics.
+
+## Invariants
+
+- The file format is only lines and indented lines. Bullets and boxes are drawn, never written. A file's own indentation, line endings and symlink are kept.
+- Saving must never overwrite someone else's edit. `App::handle` calls `sync_current` before applying a key, then saves after it. If the cursor's line has gone, the key is dropped, so that half a `dd` can't delete another todo.
+- Blank lines are left out on reading and writing. An empty line exists only in memory, while it's being typed. Ones added by another program are hidden but not rewritten until the next edit.
+- `Pos.col` is a byte offset into `Line::text` (after the indentation) and always on a grapheme boundary. Move with `doc::prev`, `doc::next` and `doc::snap`, not arithmetic.
+- Call `App::edit` (or `Doc::checkpoint`) before a change: that makes the undo step.
+- Drawing must cope with any window size, including 1x1.
+
+## Releases
+
+`mise run bump` runs `annover bump --no-release` from a clean, pushed `main`. The tag triggers `release.yml`, which builds each target on its own runner and creates the GitHub release with git-cliff notes. The release is created there, not by annover, so that mise never sees one without downloads.
+
+- Versions are `<year>.<n>`, stored as `<year>.<n>.0` in `Cargo.toml`; `ui::VERSION` drops the `.0`.
+- Release notes come from commit messages, so use conventional commits (`feat:`, `fix:`).
+- CI skips commits starting `chore: bump version to`, because the release workflow tests those.

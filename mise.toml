@@ -1,0 +1,52 @@
+[tools]
+rust = { version = "1.100.1", components = "clippy,rustfmt" }
+prek = "0.6.2"
+actionlint = "1.7.12"
+cargo-deny = "0.22.3"
+git-cliff = "2.14.2"
+"github:joeds13/annover" = "2026.14"
+
+[tasks.setup]
+description = "Install the pre-commit hooks"
+run = "prek install"
+
+[tasks.dev]
+description = "Run from source"
+run = "cargo run"
+raw = true
+
+[tasks.build]
+run = "cargo build --locked --release"
+
+[tasks.fmt]
+run = "cargo fmt"
+
+[tasks.test]
+run = "cargo test --locked"
+
+[tasks.check]
+description = "Everything pre-commit runs: format, lint and test"
+run = "prek run --all-files --show-diff-on-failure"
+
+[tasks.audit]
+description = "Check dependencies for known vulnerabilities and their licences"
+run = "cargo deny --locked check"
+
+[tasks.changelog]
+description = "Preview the next release's notes"
+run = "git cliff --unreleased --strip header"
+
+[tasks.bump]
+description = "Release the next version with annover: commits, tags and pushes"
+depends = ["check"]
+# The Release workflow creates the GitHub release, once its downloads are built.
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+stop() { echo "$1" >&2; exit 1; }
+[ "$(git branch --show-current)" = main ] || stop "Release from main"
+[ -z "$(git status --porcelain)" ] || stop "Commit or remove your changes first"
+git fetch --quiet --tags origin main
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "Push or pull first: main differs from origin"
+annover bump --no-release
+"""

@@ -1,0 +1,396 @@
+//! Draws the app. Colours come from the terminal's own theme.
+
+use ratatui::{
+    Frame,
+    layout::{Constraint, Layout, Margin, Position, Rect},
+    style::{Color, Modifier, Style, Stylize},
+    text::{Line, Span},
+    widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
+};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
+
+use crate::{
+    app::{App, Focus, Mode},
+    doc::Doc,
+};
+
+pub const VERSION: &str = if env!("CARGO_PKG_VERSION_PRE").is_empty() {
+    // annover's 2026.4 is 2026.4.0 in Cargo.toml.
+    concat!(
+        env!("CARGO_PKG_VERSION_MAJOR"),
+        ".",
+        env!("CARGO_PKG_VERSION_MINOR")
+    )
+} else {
+    concat!(
+        env!("CARGO_PKG_VERSION_MAJOR"),
+        ".",
+        env!("CARGO_PKG_VERSION_MINOR"),
+        "-",
+        env!("CARGO_PKG_VERSION_PRE")
+    )
+};
+
+const MAX_DEPTH: usize = 6;
+
+/// Empty rows to leave below the last todo.
+const PADDING: usize = 2;
+
+const HELP: &str = "\
+Tab  Ctrl-h/l     switch between the list and the todos
+~                 open the global list, ~/.todo.md
+h j k l  w b e    move
+0 $  gg G         start/end of the line, first/last line
+i a I A           type here
+o O               new todo below/above
+Tab  Shift-Tab    indent/outdent (while typing)
+>> <<             indent/outdent
+dd yy cc p P      cut, copy, change, paste a line
+d y c + motion    the same for part of a line
+x D C             delete a character, delete/change to the end
+V                 select lines (or drag the mouse)
+u  Ctrl-r         undo, redo
+q  :q             quit
+
+Every change is saved straight away.";
+
+/// One row on screen: a line of the file, or part of one that wraps.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Row {
+    pub line: usize,
+    pub start: usize,
+    pub end: usize,
+    /// Where the text starts, after the bullet.
+    pub x: usize,
+    /// Whether the line carries on below.
+    pub wraps: bool,
+}
+
+fn width(grapheme: &str) -> usize {
+    if grapheme.chars().any(char::is_control) {
+        1 // drawn as a space
+    } else {
+        grapheme.width()
+    }
+}
+
+/// The byte offset in `text` of the character drawn `x` columns along.
+pub fn column_at(text: &str, x: usize) -> usize {
+    let mut end = 0;
+    for (i, g) in text.grapheme_indices(true) {
+        end += width(g);
+        if end > x {
+            return i;
+        }
+    }
+    text.len()
+}
+
+/// Splits text into rows of `max` columns, between words where possible.
+/// Spaces at the end of a row may go past the edge.
+fn wrap(text: &str, max: usize) -> Vec<(usize, usize)> {
+    let mut rows = Vec::new();
+    let (mut start, mut used, mut word) = (0, 0, 0);
+    for (i, g) in text.grapheme_indices(true) {
+        let space = g.chars().all(char::is_whitespace);
+        if !space && used + width(g) > max && i > start {
+            let end = if word > start { word } else { i };
+            rows.push((start, end));
+            start = end;
+            used = text[start..i].graphemes(true).map(width).sum();
+        }
+        used += width(g);
+        if space {
+            word = i + g.len();
+        }
+    }
+    rows.push((start, text.len()));
+    rows
+}
+
+fn layout(doc: &Doc, columns: usize) -> Vec<Row> {
+    let depths = doc.depths();
+    let mut rows = Vec::new();
+    for (line, (content, depth)) in doc.lines.iter().zip(depths).enumerate() {
+        let x = 2 + 2 * depth.min(MAX_DEPTH);
+        // Leave a column for the cursor after the last character.
+        let parts = wrap(&content.text, columns.saturating_sub(x + 1).max(1));
+        let last = parts.len() - 1;
+        rows.extend(parts.into_iter().enumerate().map(|(i, (start, end))| Row {
+            line,
+            start,
+            end,
+            x,
+            wraps: i < last,
+        }));
+    }
+    rows
+}
+
+pub fn draw(frame: &mut Frame, app: &mut App) {
+    let [main, status] =
+        Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
+    let longest = app.docs.iter().map(|d| app.name(d).width()).max();
+    let sidebar_width = (longest.unwrap_or(0) as u16).saturating_add(9).max(18);
+    let [sidebar, editor] = Layout::horizontal([
+        Constraint::Length(sidebar_width.min(main.width / 3)),
+        Constraint::Min(0),
+    ])
+    .areas(main);
+
+    draw_sidebar(frame, app, sidebar);
+    draw_editor(frame, app, editor);
+    draw_status(frame, app, status);
+    if app.help {
+        draw_help(frame);
+    }
+}
+
+fn draw_sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
+    let focused = app.focus == Focus::Sidebar;
+    let block = Block::new()
+        .borders(Borders::RIGHT)
+        .border_style(Style::new().dark_gray())
+        .title(Line::from(" todoz ").bold());
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    // A gap below the title, as in the editor.
+    let inner = Rect {
+        y: inner.y + 1,
+        height: inner.height.saturating_sub(1),
+        ..inner
+    };
+
+    let height = usize::from(inner.height);
+    let mut scroll = app.view.sidebar_scroll;
+    if app.view.follow {
+        scroll = scroll_to(scroll, app.current, height);
+    }
+    scroll = scroll.min(app.docs.len().saturating_sub(height));
+    app.view.sidebar_scroll = scroll;
+    app.view.sidebar = inner;
+
+    let columns = usize::from(inner.width);
+    let visible = app.docs.iter().enumerate().skip(scroll).take(height);
+    let lines: Vec<Line> = visible
+        .map(|(i, doc)| {
+            let count = if doc.error.is_some() {
+                "!".to_owned()
+            } else {
+                doc.count().to_string()
+            };
+            let name = fit(&app.name(doc), columns.saturating_sub(count.len() + 3));
+            let gap = columns.saturating_sub(name.width() + count.len() + 2);
+            let line = Line::from(vec![
+                Span::raw(format!(" {name}{}", " ".repeat(gap))),
+                Span::raw(count).dim(),
+                Span::raw(" "),
+            ]);
+            match (i == app.current, focused) {
+                (true, true) => line.style(Style::new().blue().bold().reversed()),
+                (true, false) => line.style(Style::new().blue().bold()),
+                _ => line,
+            }
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// The least scrolling that shows a row.
+fn scroll_to(scroll: usize, row: usize, height: usize) -> usize {
+    scroll.max((row + 1).saturating_sub(height)).min(row)
+}
+
+/// Shortens text to fit, ending it with an ellipsis.
+fn fit(text: &str, max: usize) -> String {
+    if text.width() <= max {
+        return text.to_owned();
+    }
+    format!("{}…", &text[..column_at(text, max.saturating_sub(1))])
+}
+
+fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) {
+    let mut area = area.inner(Margin::new(1, 0));
+    if let Some(warning) = &app.warning {
+        let text = Paragraph::new(format!("⚠ {warning}"))
+            .yellow()
+            .wrap(Wrap { trim: true });
+        // Up to three rows, then a gap.
+        let rows = (warning.width() + 2).div_ceil(usize::from(area.width.max(1)));
+        let height = (rows as u16 + 1).min(3);
+        let [top, rest] =
+            Layout::vertical([Constraint::Length(height + 1), Constraint::Min(0)]).areas(area);
+        frame.render_widget(text, Rect { height, ..top }.intersection(top));
+        area = rest;
+    }
+    let Some(doc) = app.docs.get(app.current) else {
+        app.view.editor = Rect::default();
+        app.view.rows.clear();
+        let text = format!(
+            "No .todo.md files in {}\n\nCreate one in a repo and it will show up here.",
+            app.root.display()
+        );
+        frame.render_widget(Paragraph::new(text).dim().wrap(Wrap { trim: true }), area);
+        return;
+    };
+    let title = Line::from(app.name(doc)).bold();
+    frame.render_widget(title, Rect { height: 1, ..area }.intersection(area));
+    let area = Rect {
+        y: area.y + 2.min(area.height),
+        height: area.height.saturating_sub(2),
+        ..area
+    };
+
+    let rows = layout(doc, area.width.into());
+    let height = usize::from(area.height);
+    let cur = doc.cur;
+    let cursor_row = rows
+        .iter()
+        .position(|r| r.line == cur.row && (cur.col < r.end || !r.wraps))
+        .unwrap_or(0);
+    let padding = PADDING.min(height / 4); // less if there's little room
+    let mut scroll = app.view.scroll;
+    if app.view.follow {
+        // Show all of a todo that wraps, or if it's too tall, the cursor's part.
+        let first = rows.iter().position(|r| r.line == cur.row).unwrap_or(0);
+        let last = rows.iter().rposition(|r| r.line == cur.row).unwrap_or(0);
+        let below = if last + 1 == rows.len() { padding } else { 0 };
+        scroll = scroll_to(scroll, last + below, height).min(first);
+        scroll = scroll_to(scroll, cursor_row, height);
+    }
+    scroll = scroll.min((rows.len() + padding).saturating_sub(height));
+
+    let selected = match app.mode {
+        Mode::Visual(anchor) => anchor.min(cur.row)..anchor.max(cur.row) + 1,
+        _ => 0..0,
+    };
+    let lines: Vec<Line> = rows
+        .iter()
+        .skip(scroll)
+        .take(height)
+        .map(|row| {
+            let line = &doc.lines[row.line];
+            let blank = line.text.is_empty() && line.indent.is_empty();
+            let typing = app.mode == Mode::Insert && row.line == cur.row;
+            let bullet = match row.x {
+                _ if row.start > 0 || (blank && !typing) => " ",
+                2 => "☐",
+                4 => "•",
+                _ => "◦",
+            };
+            let text: String = line.text[row.start..row.end]
+                .graphemes(true)
+                .map(|g| {
+                    if g.chars().any(char::is_control) {
+                        " "
+                    } else {
+                        g
+                    }
+                })
+                .collect();
+            let bullet = format!("{}{bullet} ", " ".repeat(row.x - 2));
+            let style = if selected.contains(&row.line) {
+                Style::new().add_modifier(Modifier::REVERSED)
+            } else {
+                Style::new()
+            };
+            Line::from(vec![Span::raw(bullet).fg(Color::Blue), Span::raw(text)]).style(style)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), area);
+
+    let visible = (scroll..scroll + height).contains(&cursor_row);
+    if app.focus == Focus::Editor && visible && !matches!(app.mode, Mode::Command(_)) && !app.help {
+        let row = &rows[cursor_row];
+        let before = &doc.lines[row.line].text[row.start..cur.col];
+        let x = row.x + before.graphemes(true).map(width).sum::<usize>();
+        frame.set_cursor_position(Position::new(
+            area.x + (x as u16).min(area.width.saturating_sub(1)),
+            area.y + (cursor_row - scroll) as u16,
+        ));
+    }
+    app.view.editor = area;
+    app.view.rows = rows;
+    app.view.scroll = scroll;
+}
+
+fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
+    if let Mode::Command(command) = &app.mode {
+        frame.render_widget(format!(":{command}"), area);
+        let x = (command.width() as u16 + 1).min(area.width.saturating_sub(1));
+        frame.set_cursor_position(Position::new(area.x + x, area.y));
+        return;
+    }
+    let (name, color) = match (&app.mode, app.focus) {
+        (Mode::Insert, _) => (" INSERT ", Color::Green),
+        (Mode::Visual(_), _) => (" SELECT ", Color::Magenta),
+        (_, Focus::Sidebar) => (" LIST ", Color::Blue),
+        _ => (" NORMAL ", Color::Blue),
+    };
+    let hints = match (&app.mode, app.focus) {
+        (Mode::Insert, _) => "Enter new line  Tab indent  Esc done",
+        (Mode::Visual(_), _) => "d cut  y copy  > < indent  Esc cancel",
+        (_, Focus::Sidebar) => "j k choose  Enter edit  ~ global  ? help  q quit",
+        _ => "o new  dd remove  u undo  Tab list  ? help  q quit",
+    };
+    let error = app.doc().and_then(|d| d.error.as_ref());
+    let text = match (&app.message, error) {
+        (Some(message), _) => Span::raw(message.as_str()).yellow(),
+        (None, Some(error)) => Span::raw(error.as_str()).red(),
+        (None, None) => Span::raw(hints).dim(),
+    };
+    let mode = Span::raw(name).fg(color).reversed().bold();
+    frame.render_widget(Line::from(vec![mode, Span::raw(" "), text]), area);
+}
+
+fn draw_help(frame: &mut Frame) {
+    let columns = HELP.lines().map(str::width).max().unwrap_or(0) as u16 + 4;
+    let height = HELP.lines().count() as u16 + 2;
+    let area = frame
+        .area()
+        .centered(Constraint::Length(columns), Constraint::Length(height));
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().blue())
+        .title(" Keys ")
+        .title_bottom(Line::from(format!(" todoz {VERSION} ")).right_aligned());
+    frame.render_widget(Clear, area);
+    frame.render_widget(&block, area);
+    let inner = block.inner(area).inner(Margin::new(1, 0));
+    frame.render_widget(Paragraph::new(HELP), inner);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wrapped(text: &str, max: usize) -> Vec<&str> {
+        let rows = wrap(text, max);
+        rows.into_iter().map(|(a, b)| &text[a..b]).collect()
+    }
+
+    #[test]
+    fn wraps_between_words() {
+        assert_eq!(wrapped("", 5), [""]);
+        assert_eq!(wrapped("one two three", 7), ["one two ", "three"]);
+        assert_eq!(wrapped("abcdefgh", 3), ["abc", "def", "gh"]);
+        assert_eq!(wrapped("a bcdefgh", 4), ["a ", "bcde", "fgh"]);
+        assert_eq!(wrapped("日本語", 4), ["日本", "語"]);
+        assert_eq!(wrapped("日", 1), ["日"]);
+    }
+
+    #[test]
+    fn finds_the_character_under_the_mouse() {
+        assert_eq!(column_at("a日b", 0), 0);
+        assert_eq!(column_at("a日b", 2), 1);
+        assert_eq!(column_at("a日b", 3), 4);
+        assert_eq!(column_at("a日b", 9), 5);
+    }
+
+    #[test]
+    fn long_names_are_shortened() {
+        assert_eq!(fit("todoz", 5), "todoz");
+        assert_eq!(fit("todoz", 4), "tod…");
+    }
+}
