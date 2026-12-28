@@ -44,10 +44,15 @@ cargo test --locked vim_operators   # one test, by name
 - Call `App::edit` (or `Doc::checkpoint`) before a change: that makes the undo step.
 - Drawing must cope with any window size, including 1x1.
 
+## Commits
+
+- Commit each logical change on its own as soon as it's finished and `mise run check` passes, without waiting to be asked. Keep its tests and docs in the same commit, and don't leave finished work uncommitted or mix unrelated changes.
+- **Always ask before releasing.** The user decides when to group commits into a release, so never run `mise run bump` or push a tag without a yes for that release.
+- Use conventional commits (`feat:`, `fix:`, `docs:`). Each subject becomes a line in the release notes, so write it for someone using todoz.
+
 ## Releases
 
 `mise run bump` runs `annover bump --no-release` from a clean, pushed `main`. The tag triggers `release.yml`, which builds each target on its own runner and creates the GitHub release with git-cliff notes. The release is created there, not by annover, so that mise never sees one without downloads.
 
 - Versions are `<year>.<n>`, stored as `<year>.<n>.0` in `Cargo.toml`; `ui::VERSION` drops the `.0`.
-- Release notes come from commit messages, so use conventional commits (`feat:`, `fix:`).
 - CI skips commits starting `chore: bump version to`, because the release workflow tests those.
