@@ -1,0 +1,13 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: todoz
+  title: todoz
+  description: A small terminal editor for the .todo.md files in your repos
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+    github.com/project-slug: joeds13/todoz
+spec:
+  type: tool
+  lifecycle: production
+  owner: homelab-admins
