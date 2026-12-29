@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashSet,
-    io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -14,7 +14,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{
     doc::{self, Doc, Line, Pos, Sync},
-    git, scan, term, ui,
+    git,
+    picker::Picker,
+    scan, term, ui,
     width::Widths,
 };
 
@@ -65,6 +67,8 @@ pub struct App {
     pub message: Option<String>,
     pub warning: Option<String>,
     pub help: bool,
+    /// Open while choosing a folder for a new file. It takes all input.
+    pub picker: Option<Picker>,
     pub quit: bool,
     pub view: View,
     pub widths: Widths,
@@ -120,6 +124,7 @@ impl App {
             message: None,
             warning: git::ignore_warning(),
             help: false,
+            picker: None,
             quit: false,
             view: View::default(),
             widths: Widths::default(),
@@ -144,7 +149,9 @@ impl App {
         let names: Vec<String> = self.docs.iter().map(|d| self.name(d)).collect();
         let lines = self.doc().into_iter().flat_map(|d| &d.lines);
         let mut found = HashSet::new();
-        for text in names.iter().chain(lines.map(|l| &l.text)) {
+        let picker = self.picker.iter();
+        let folders = picker.flat_map(|p| p.folders.iter().map(|f| &f.name).chain([&p.query]));
+        for text in names.iter().chain(lines.map(|l| &l.text)).chain(folders) {
             self.widths.unknown(text, &mut found);
         }
         found.into_iter().map(str::to_owned).collect()
@@ -268,11 +275,19 @@ impl App {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 self.message = None;
                 self.view.follow = true;
-                if self.sync_current() {
+                // The picker's keys don't depend on what's in the file.
+                if self.picker.is_some() || self.sync_current() {
                     self.key(key);
                 }
             }
             Event::Paste(text) => {
+                if let Some(picker) = &mut self.picker {
+                    picker
+                        .query
+                        .extend(text.chars().filter(|c| !c.is_control()));
+                    picker.search();
+                    return;
+                }
                 self.view.follow = true;
                 if self.sync_current() {
                     self.paste(&text);
@@ -312,6 +327,9 @@ impl App {
         if shortcut && matches!(code, KeyCode::Char(_)) {
             return;
         }
+        if self.picker.is_some() {
+            return self.picker_key(code, ctrl);
+        }
         match &mut self.mode {
             Mode::Command(command) => match code {
                 KeyCode::Enter => {
@@ -330,6 +348,7 @@ impl App {
                 (KeyCode::Char('c'), true) if self.mode == Mode::Normal => self.try_quit(),
                 (KeyCode::Char('q'), false) if self.pending.is_none() => self.try_quit(),
                 (KeyCode::Char('~'), false) => self.open_global(),
+                (KeyCode::Char('N'), false) => self.open_picker(),
                 (KeyCode::Char('?'), false) => self.help = true,
                 (KeyCode::Char(':'), false) => self.set_mode(Mode::Command(String::new())),
                 (KeyCode::Tab, _) => self.set_focus(match self.focus {
@@ -353,6 +372,96 @@ impl App {
             self.set_focus(Focus::Editor);
         } else {
             self.message = Some("There's no ~/.todo.md. Create it to have a global list".into());
+        }
+    }
+
+    // ── Creating a file ─────────────────────────────────────────────────────
+
+    fn open_picker(&mut self) {
+        self.set_mode(Mode::Normal);
+        match scan::folders(&self.root) {
+            Ok(folders) => {
+                self.picker = Some(Picker::new(&self.root, folders));
+                term::cursor(&mut self.escapes, true);
+            }
+            Err(e) => self.message = Some(format!("Can't read {}: {e}", self.root.display())),
+        }
+    }
+
+    fn close_picker(&mut self) {
+        self.picker = None;
+        self.set_mode(Mode::Normal);
+    }
+
+    fn picker_key(&mut self, code: KeyCode, ctrl: bool) {
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
+        let query = &mut picker.query;
+        match code {
+            KeyCode::Enter => return self.create_chosen(),
+            KeyCode::Esc => return self.close_picker(),
+            KeyCode::Char('c') if ctrl => return self.close_picker(),
+            KeyCode::Down => return picker.select(picker.selected + 1),
+            KeyCode::Up => return picker.select(picker.selected.saturating_sub(1)),
+            KeyCode::Char('n' | 'j') if ctrl => return picker.select(picker.selected + 1),
+            KeyCode::Char('p' | 'k') if ctrl => {
+                return picker.select(picker.selected.saturating_sub(1));
+            }
+            KeyCode::Char('u') if ctrl => query.clear(),
+            KeyCode::Char('w') if ctrl => {
+                query.truncate(doc::prev_word(query, query.len()).unwrap_or(0));
+            }
+            KeyCode::Char(c) if !ctrl => query.push(c),
+            KeyCode::Backspace => query.truncate(doc::prev(query, query.len())),
+            _ => return,
+        }
+        picker.search();
+    }
+
+    fn picker_mouse(&mut self, kind: MouseEventKind, at: Position) {
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
+        let hit = picker.hit(at);
+        match (kind, hit) {
+            (MouseEventKind::Moved, _) => {
+                self.set_pointer(if hit.is_some() { "pointer" } else { "default" });
+            }
+            (MouseEventKind::Down(MouseButton::Left), Some(index)) => {
+                picker.select(index);
+                self.create_chosen();
+            }
+            (MouseEventKind::Down(_), _) if !picker.area.contains(at) => self.close_picker(),
+            (MouseEventKind::ScrollDown, _) => picker.select(picker.selected + 1),
+            (MouseEventKind::ScrollUp, _) => picker.select(picker.selected.saturating_sub(1)),
+            _ => {}
+        }
+    }
+
+    /// Creates an empty file in the picker's chosen folder, ready to type in.
+    fn create_chosen(&mut self) {
+        let Some(folder) = self.picker.as_ref().and_then(Picker::chosen) else {
+            return;
+        };
+        let path = folder.path.join(scan::FILE_NAME);
+        self.close_picker();
+        // This never replaces a file. If one has just appeared, open that.
+        if let Err(e) = fs::File::create_new(&path)
+            && e.kind() != io::ErrorKind::AlreadyExists
+        {
+            self.message = Some(format!("Can't create {}: {e}", path.display()));
+            return;
+        }
+        self.rescan();
+        let Some(index) = self.docs.iter().position(|d| d.path == path) else {
+            self.message = Some(format!("Can't open {}", path.display()));
+            return;
+        };
+        self.select(index);
+        self.set_focus(Focus::Editor);
+        if self.docs[index].lines.iter().all(Line::is_blank) {
+            self.start_insert(KeyCode::Char('i'));
         }
     }
 
@@ -830,22 +939,28 @@ impl App {
 
     // ── Mouse ───────────────────────────────────────────────────────────────
 
+    fn set_pointer(&mut self, shape: &'static str) {
+        if shape != self.pointer {
+            self.pointer = shape;
+            term::pointer(&mut self.escapes, shape);
+        }
+    }
+
     fn mouse(&mut self, mouse: MouseEvent) {
         let at = Position::new(mouse.column, mouse.row);
+        if self.picker.is_some() {
+            return self.picker_mouse(mouse.kind, at);
+        }
         let sidebar = self.view.sidebar.contains(at);
         let editor = self.view.editor.contains(at);
         match mouse.kind {
             MouseEventKind::Moved => {
                 let hit = self.sidebar_hit(at).is_some();
-                let shape = match (hit, editor) {
+                self.set_pointer(match (hit, editor) {
                     (true, _) => "pointer",
                     (_, true) => "text",
                     _ => "default",
-                };
-                if shape != self.pointer {
-                    self.pointer = shape;
-                    term::pointer(&mut self.escapes, shape);
-                }
+                });
             }
             MouseEventKind::Down(_) if self.help => self.help = false,
             MouseEventKind::Down(MouseButton::Left) => {

@@ -7,11 +7,13 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
 };
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::{
     app::{App, Focus, Mode},
     doc::Doc,
+    picker::Picker,
     width::{Widths, mend},
 };
 
@@ -37,9 +39,13 @@ const MAX_DEPTH: usize = 6;
 /// Empty rows to leave below the last todo.
 const PADDING: usize = 2;
 
+/// The size of the folder picker, if there's room.
+const PICKER: (u16, u16) = (64, 18);
+
 const HELP: &str = "\
 Tab  Ctrl-h/l     switch between the list and the todos
 ~                 open the global list, ~/.todo.md
+N                 new .todo.md in a folder you choose
 h j k l  w b e    move
 0 $  gg G         start/end of the line, first/last line
 i a I A           type here
@@ -104,6 +110,9 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_status(frame, app, status);
     if app.help {
         draw_help(frame);
+    }
+    if let Some(picker) = &mut app.picker {
+        draw_picker(frame, picker, &app.widths);
     }
 }
 
@@ -183,7 +192,7 @@ fn draw_editor(frame: &mut Frame, app: &mut App, area: Rect) {
         app.view.editor = Rect::default();
         app.view.rows.clear();
         let text = format!(
-            "No .todo.md files in {}\n\nCreate one in a repo and it will show up here.",
+            "No .todo.md files in {}\n\nPress N to create one.",
             app.root.display()
         );
         frame.render_widget(Paragraph::new(text).dim().wrap(Wrap { trim: true }), area);
@@ -280,18 +289,20 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
         return;
     }
     let (name, color) = match (&app.mode, app.focus) {
+        _ if app.picker.is_some() => (" NEW ", Color::Green),
         (Mode::Insert, _) => (" INSERT ", Color::Green),
         (Mode::Visual(_), _) => (" SELECT ", Color::Magenta),
         (_, Focus::Sidebar) => (" LIST ", Color::Blue),
         _ => (" NORMAL ", Color::Blue),
     };
     let hints = match (&app.mode, app.focus) {
+        _ if app.picker.is_some() => "Type to search  ↑ ↓ choose  Enter create  Esc cancel",
         (Mode::Insert, _) => "Enter new line  Tab indent  Esc done",
         (Mode::Visual(_), _) => "d cut  y copy  > < indent  Esc cancel",
         (_, Focus::Sidebar) if app.can_put() => {
             "j k choose  p paste at the end  Enter edit  ? help  q quit"
         }
-        (_, Focus::Sidebar) => "j k choose  Enter edit  ~ global  ? help  q quit",
+        (_, Focus::Sidebar) => "j k choose  Enter edit  N new file  ~ global  ? help  q quit",
         _ => "o new  dd remove  u undo  Tab list  ? help  q quit",
     };
     let error = app.doc().and_then(|d| d.error.as_ref());
@@ -320,4 +331,80 @@ fn draw_help(frame: &mut Frame) {
     let inner = block.inner(area).inner(Margin::new(1, 0));
     frame.render_widget(Paragraph::new(HELP), inner);
     mend(frame.buffer_mut());
+}
+
+fn draw_picker(frame: &mut Frame, picker: &mut Picker, widths: &Widths) {
+    let (columns, height) = PICKER;
+    // Leave the hints on show, and somewhere to click to close it.
+    let area = frame
+        .area()
+        .inner(Margin::new(2, 1))
+        .centered(Constraint::Length(columns), Constraint::Length(height));
+    let count = format!(" {}/{} ", picker.found.len(), picker.folders.len());
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().blue())
+        .title(" New .todo.md in ")
+        .title_bottom(Line::from(count).right_aligned());
+    frame.render_widget(Clear, area);
+    frame.render_widget(&block, area);
+    let inner = block.inner(area).inner(Margin::new(1, 0));
+    let [search, _, list] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(inner);
+    picker.area = area;
+    picker.list = list;
+
+    // Show the end of a long search, with room for the cursor.
+    let room = usize::from(search.width).saturating_sub(3);
+    let mut query = picker.query.as_str();
+    while widths.text(query) > room {
+        let first = query.graphemes(true).next().map_or(0, str::len);
+        query = &query[first..];
+    }
+    let buffer = frame.buffer_mut();
+    widths.draw(buffer, search, "> ", Style::new().blue().bold());
+    let text = Rect {
+        x: search.x + 2.min(search.width),
+        width: search.width.saturating_sub(2),
+        ..search
+    };
+    widths.draw(buffer, text, query, Style::new());
+
+    let height = usize::from(list.height);
+    picker.scroll = scroll_to(picker.scroll, picker.selected, height);
+    let visible = picker.found.iter().enumerate().skip(picker.scroll);
+    for ((i, found), y) in visible.take(height).zip(list.y..) {
+        let row = Rect {
+            y,
+            height: 1,
+            ..list
+        };
+        let name = widths.fit(&picker.folder(found).name, row.width.into());
+        widths.draw(buffer, row, &name, Style::new());
+        let mut x = row.x;
+        for (i, g) in name.graphemes(true).enumerate() {
+            let width = widths.grapheme(g) as u16;
+            if found.matched.contains(&i) {
+                let place = Rect { x, width, ..row }.intersection(row);
+                buffer.set_style(place, Style::new().green().bold());
+            }
+            x += width;
+        }
+        if i == picker.selected {
+            buffer.set_style(row, Modifier::REVERSED);
+        }
+    }
+    if picker.found.is_empty() {
+        frame.render_widget(Span::raw("No folders match").dim(), list);
+    }
+    mend(frame.buffer_mut());
+    if !text.is_empty() {
+        let x = text.x + widths.text(query) as u16;
+        let x = x.min(text.right() - 1);
+        frame.set_cursor_position(Position::new(x, text.y));
+    }
 }

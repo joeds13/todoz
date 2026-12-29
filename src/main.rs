@@ -1,6 +1,7 @@
 mod app;
 mod doc;
 mod git;
+mod picker;
 mod scan;
 mod term;
 #[cfg(test)]

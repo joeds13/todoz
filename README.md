@@ -23,12 +23,13 @@ There are builds for Apple Silicon Macs and arm64 Linux.
 
 Run `todoz`. It searches `~/Git`, or the folder in `TODOZ_ROOT`, or the one you give it: `todoz ~/Work`. Hidden folders and dependency folders such as `node_modules` are skipped. If you run it inside a repo with a todo file, it opens that one.
 
-To add a repo to the list, create a `.todo.md` in it. If you have a `~/.todo.md`, it is listed first as `global`, and `~` opens it from anywhere.
+To add a repo to the list, press `N`, type part of its name and press `Enter`. That creates an empty `.todo.md` there, ready for the first todo. If you have a `~/.todo.md`, it is listed first as `global`, and `~` opens it from anywhere.
 
 | Keys | |
 |---|---|
 | `Tab`, `Ctrl-h`, `Ctrl-l` | switch between the list and the todos |
 | `~` | open the global list |
+| `N` | create a `.todo.md` in a folder you search for |
 | `h` `j` `k` `l` `w` `b` `e` `0` `$` `gg` `G` `Ctrl-d` `Ctrl-u` | move |
 | `i` `a` `I` `A` `o` `O` | type; `Tab` and `Shift-Tab` indent while typing |
 | `>>` `<<` | indent, outdent |

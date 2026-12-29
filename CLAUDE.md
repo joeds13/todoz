@@ -29,6 +29,7 @@ cargo test --locked vim_operators   # one test, by name
 - **`doc.rs`**: one file's lines, cursor, undo history and disk state. All text editing is here, with no knowledge of modes or keys.
 - **`app.rs`**: modes, focus, and turning keys and mouse events into `Doc` calls.
 - **`ui.rs`**: wraps lines into `Row`s and draws them. It writes the areas, rows and scroll position back to `app.view`, which mouse handling uses to work out what was clicked.
+- **`picker.rs`**: the dialog for creating a file: its list of folders and fuzzy search. While `app.picker` is set, it gets all keys, pastes and mouse events.
 - **`width.rs`**: how many columns text takes, and wrapping and drawing by that.
 - **`term.rs`**: setup, restore and escape sequences (OSC 7, 22 and 52, the Kitty keyboard protocol). `App` never writes to the terminal: it appends to `app.escapes`, which tests can inspect.
 - **`tests.rs`**: drives the whole app with keys against temporary files and a `TestBackend`. `check(before, keys, after)` covers most editing behaviour, and a seeded random-key test looks for panics.

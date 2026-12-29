@@ -158,7 +158,7 @@ fn moving_around_never_writes() {
 
 #[test]
 fn any_keys_on_any_text_are_safe() {
-    let keys: Vec<char> = "hjklwbe0$gGiaIAoOxDCdycpPuV><⎋⎋⎋⏎⇥⌫23é".chars().collect();
+    let keys: Vec<char> = "hjklwbe0$gGiaIAoOxDCdycpPuVN><⎋⎋⎋⏎⇥⌫23é".chars().collect();
     let mut seed = 7_u64;
     for _ in 0..60 {
         let mut test = Test::new(&[("a", "👩‍👩‍👧 é日本 x,y\n\n\tb\n \u{301}c\t\n"), ("b", "")]);
@@ -440,6 +440,63 @@ fn shortcuts_dont_type_and_quitting_works() {
 }
 
 #[test]
+fn creates_a_file_in_a_chosen_folder() {
+    let mut test = Test::new(&[("a", "a\n")]);
+    for dir in ["repo", "other/src", "日本/docs"] {
+        fs::create_dir_all(test.dir.path().join(dir)).unwrap();
+    }
+    test.keys("N");
+    let screen = test.screen();
+    assert!(screen.contains("New .todo.md in"), "{screen}");
+    assert!(screen.contains(" 5/5 "), "{screen}"); // "a" already has one
+    test.keys("zz");
+    assert!(test.screen().contains("No folders match"));
+    test.keys("⏎⎋"); // nothing to create, then cancel
+    assert!(test.app.picker.is_none());
+    assert_eq!(test.app.docs.len(), 1);
+    assert_eq!(test.file("a"), "a\n");
+
+    test.keys("Nrpx⌫⏎");
+    assert_eq!(test.file("repo"), "");
+    assert_eq!(test.app.mode, Mode::Insert);
+    test.keys("first⏎second⎋");
+    assert_eq!(test.file("repo"), "first\nsecond\n");
+
+    // From the list, and with a click.
+    test.keys("⇥Nsrc");
+    let list = test.app.picker.as_ref().unwrap().list;
+    test.click(list.x, list.y + 1); // below the only match
+    assert!(test.app.picker.is_some());
+    test.click(list.x, list.y);
+    test.keys("clicked");
+    assert_eq!(test.file("other/src"), "clicked\n");
+
+    // A click outside closes it.
+    test.keys("⎋N");
+    test.click(0, 11);
+    assert!(test.app.picker.is_none());
+}
+
+#[test]
+fn creating_never_replaces_a_file() {
+    let mut test = Test::new(&[("a", "a\n")]);
+    fs::create_dir(test.dir.path().join("b")).unwrap();
+    test.keys("N");
+    fs::write(test.path("b"), "already here\n").unwrap();
+    test.keys("⏎");
+    assert_eq!(test.app.mode, Mode::Normal);
+    assert_eq!(test.file("b"), "already here\n");
+    assert!(test.screen().contains("☐ already here"));
+
+    // The folder went away.
+    fs::create_dir(test.dir.path().join("c")).unwrap();
+    test.keys("N");
+    fs::remove_dir(test.dir.path().join("c")).unwrap();
+    test.keys("⏎");
+    assert!(test.screen().contains("Can't create"));
+}
+
+#[test]
 fn works_without_files_or_room() {
     let mut test = Test::new(&[]);
     test.keys("jkddiox⎋p⇥jG?");
@@ -454,5 +511,7 @@ fn works_without_files_or_room() {
         test.app.help = !test.app.help;
         test.draw();
         test.click(width - 1, height - 1);
+        test.app.help = false;
+        test.keys("Nab⎋");
     }
 }
