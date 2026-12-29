@@ -42,7 +42,7 @@ To add a repo to the list, press `N`, type part of its name and press `Enter`. T
 | `?` | help |
 | `q`, `:q` | quit |
 
-Most take a count, such as `3dd`. With the mouse you can click a repo or a todo, drag to select lines, and scroll.
+In the list, `o` starts a new todo at the end of the chosen file. Most keys take a count, such as `3dd`. With the mouse you can click a repo or a todo, drag to select lines, and scroll.
 
 - **Sub-items:** these go with their todo when you cut or copy it. A sub-item can also be cut or copied by itself, and pasting never splits a todo from its sub-items.
 - **Moving todos between files:** cut with `dd`, or select with `V` or the mouse and press `d`. Then choose another repo and press `p`: from the list it adds to the end of the file, and in the todos it pastes below the cursor. Sub-items take on that file's indentation.

@@ -405,6 +405,15 @@ impl Doc {
         );
     }
 
+    /// Starts a new top-level todo after everything else.
+    pub fn open_at_end(&mut self) {
+        let end = self.lines.len();
+        if self.lines[end - 1].is_blank() {
+            self.lines.pop(); // an empty file still has one line
+        }
+        self.insert_lines(self.lines.len(), vec![Line::default()]);
+    }
+
     pub fn backspace(&mut self) {
         let Pos { row, col } = self.cur;
         if col > 0 {

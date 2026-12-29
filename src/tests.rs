@@ -349,6 +349,28 @@ fn the_global_list_opens_from_anywhere() {
 }
 
 #[test]
+fn o_in_the_list_adds_a_todo_at_the_end() {
+    let mut test = Test::new(&[("a", "a\n"), ("b", "x\n\ty\n"), ("c", "")]);
+    test.keys("⇥jo");
+    assert_eq!(
+        (test.app.mode.clone(), test.app.focus),
+        (Mode::Insert, Focus::Editor)
+    );
+    test.keys("new⎋"); // a todo, not another sub-item
+    assert_eq!(test.file("b"), "x\n\ty\nnew\n");
+    test.keys("u");
+    assert_eq!(test.file("b"), "x\n\ty\n");
+
+    test.keys("⇥jo");
+    assert_eq!(test.app.docs[2].lines.len(), 1);
+    test.keys("first⎋");
+    assert_eq!(test.file("c"), "first\n");
+    test.keys("⇥o⎋"); // nothing typed
+    assert_eq!(test.file("c"), "first\n");
+    assert_eq!(test.file("a"), "a\n");
+}
+
+#[test]
 fn todos_move_between_files() {
     let files = [("a", "one\n\ttwo\n\t\tthree\nfour\n"), ("b", "x\n  y\n")];
 

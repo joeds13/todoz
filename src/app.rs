@@ -503,6 +503,7 @@ impl App {
             KeyCode::Char('g') | KeyCode::Home => self.select(0),
             KeyCode::Char('G') | KeyCode::End => self.select(last),
             KeyCode::Char('p' | 'P') => self.put_at_end(),
+            KeyCode::Char('o') => self.new_at_end(),
             KeyCode::Enter | KeyCode::Char('l' | 'i') | KeyCode::Right => {
                 self.set_focus(Focus::Editor);
             }
@@ -761,6 +762,15 @@ impl App {
             KeyCode::Char('O') => doc.open_above(),
             _ => {}
         }
+        self.set_mode(Mode::Insert);
+        self.remember_column();
+    }
+
+    /// From the list: starts a new todo at the end of the chosen file.
+    fn new_at_end(&mut self) {
+        let Some(doc) = self.edit() else { return };
+        doc.open_at_end();
+        self.set_focus(Focus::Editor);
         self.set_mode(Mode::Insert);
         self.remember_column();
     }

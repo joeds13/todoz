@@ -49,7 +49,7 @@ N                 new .todo.md in a folder you choose
 h j k l  w b e    move
 0 $  gg G         start/end of the line, first/last line
 i a I A           type here
-o O               new todo below/above
+o O               new todo below/above (o in the list: at the end)
 Tab  Shift-Tab    indent/outdent (while typing)
 >> <<             indent/outdent
 dd yy             cut, copy a todo and its sub-items
@@ -300,9 +300,11 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
         (Mode::Insert, _) => "Enter new line  Tab indent  Esc done",
         (Mode::Visual(_), _) => "d cut  y copy  > < indent  Esc cancel",
         (_, Focus::Sidebar) if app.can_put() => {
-            "j k choose  p paste at the end  Enter edit  ? help  q quit"
+            "j k choose  o new  p paste at the end  Enter edit  ? help  q quit"
         }
-        (_, Focus::Sidebar) => "j k choose  Enter edit  N new file  ~ global  ? help  q quit",
+        (_, Focus::Sidebar) => {
+            "j k choose  o new  Enter edit  N new file  ~ global  ? help  q quit"
+        }
         _ => "o new  dd remove  u undo  Tab list  ? help  q quit",
     };
     let error = app.doc().and_then(|d| d.error.as_ref());
