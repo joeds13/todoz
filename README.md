@@ -73,4 +73,4 @@ mise run check   # format, lint and test
 mise run bump    # release the next version
 ```
 
-`bump` uses [annover](https://github.com/joeds13/annover) to set the version, tag it and push. The tag makes GitHub Actions build the downloads and create a release, with a changelog from the commit messages. Write those as [conventional commits](https://www.conventionalcommits.org).
+`bump` uses [annover](https://github.com/joeds13/annover) to set the version, tag it and push. The [Bump workflow](https://github.com/joeds13/todoz/actions/workflows/bump.yml) runs it on GitHub instead. The tag makes GitHub Actions build the downloads and create a release, with a changelog from the commit messages. Write those as [conventional commits](https://www.conventionalcommits.org).
