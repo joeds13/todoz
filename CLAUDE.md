@@ -57,3 +57,14 @@ cargo test --locked vim_operators   # one test, by name
 
 - Versions are `<year>.<n>`, stored as `<year>.<n>.0` in `Cargo.toml`; `ui::VERSION` drops the `.0`.
 - CI skips commits starting `chore: bump version to`, because the release workflow tests those.
+
+<!-- homelab:start. Copied from docs/app-repo-pointer.md in joeds13/turingpi_talos_cluster: edit it there -->
+
+## Maintainer's guidance
+
+This repo is public: never add details of anyone's own deployment, or a secret.
+
+If you work for the maintainer, read `docs/app-repo-pointer.md` in `joeds13/turingpi_talos_cluster`
+and follow the block for private repos. Everyone else can ignore this section.
+
+<!-- homelab:end -->
