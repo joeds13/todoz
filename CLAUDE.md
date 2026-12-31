@@ -48,12 +48,12 @@ cargo test --locked vim_operators   # one test, by name
 ## Commits
 
 - Commit each logical change on its own as soon as it's finished and `mise run check` passes, without waiting to be asked. Keep its tests and docs in the same commit, and don't leave finished work uncommitted or mix unrelated changes.
-- **Always ask before releasing.** The user decides when to group commits into a release, so never run `mise run bump` or push a tag without a yes for that release.
+- **Always ask before releasing.** The user decides when to group commits into a release, so never run `mise run bump`, start the Bump workflow or push a tag without a yes for that release.
 - Use conventional commits (`feat:`, `fix:`, `docs:`). Each subject becomes a line in the release notes, so write it for someone using todoz.
 
 ## Releases
 
-`mise run bump` runs `annover bump --no-release` from a clean, pushed `main`. The tag triggers `release.yml`, which builds each target on its own runner and creates the GitHub release with git-cliff notes. The release is created there, not by annover, so that mise never sees one without downloads.
+`mise run bump` runs `annover bump --no-release` from a clean, pushed `main`. `bump.yml`, started by hand, runs it on GitHub and then starts `release.yml`, because a tag pushed by a workflow triggers nothing. The tag triggers `release.yml`, which builds each target on its own runner and creates the GitHub release with git-cliff notes. The release is created there, not by annover, so that mise never sees one without downloads.
 
 - Versions are `<year>.<n>`, stored as `<year>.<n>.0` in `Cargo.toml`; `ui::VERSION` drops the `.0`.
 - CI skips commits starting `chore: bump version to`, because the release workflow tests those.
