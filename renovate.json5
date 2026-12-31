@@ -1,0 +1,41 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommits",
+    // Otherwise crate updates count as fixes, and are listed under Fixed in the release notes
+    ":semanticCommitTypeAll(chore)"
+  ],
+  "minimumReleaseAge": "7 days",
+  "osvVulnerabilityAlerts": true,
+  "assignees": ["joeds13"],
+  // Merge minor, patch and digest updates that pass CI. Renovate does the merging, as
+  // GitHub's own auto-merge only waits for checks that branch protection requires.
+  "automerge": true,
+  "platformAutomerge": false,
+  "automergeStrategy": "rebase",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true,
+    "schedule": ["* * * * 1"]
+  },
+  "packageRules": [
+    {
+      "description": "Major updates can need changes, so they wait for a review",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update prek hook repos (Renovate's pre-commit manager only reads .pre-commit-config.yaml)",
+      "managerFilePatterns": ["/(^|/)prek\\.toml$/"],
+      "matchStrings": [
+        "repo\\s*=\\s*\"https://github\\.com/(?<depName>[^\"]+?)(?:\\.git)?\"\\s*\\n\\s*rev\\s*=\\s*\"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "github-tags"
+    }
+  ]
+}
