@@ -11,7 +11,8 @@ todoz is a ratatui terminal editor for the `.todo.md` files below `~/Git` (or `T
 Tools and tasks come from `mise.toml`:
 
 ```sh
-mise run dev         # run from source
+mise run dev         # run from source, on made-up todos
+mise run dev:live    # run from source, on the real ones
 mise run check       # all pre-commit hooks: gitleaks, actionlint, fmt, clippy (-D warnings), tests
 mise run audit       # cargo deny: advisories and licences (CI runs this too, pre-commit doesn't)
 mise run changelog   # preview the next release's notes
@@ -20,7 +21,7 @@ cargo test --locked vim_operators   # one test, by name
 
 `prek run --all-files` only sees files git knows about, so `git add` new ones first.
 
-**Running the app edits real files.** Opening a file, including by moving through the sidebar or just starting up, removes its blank lines on disk. To try a build, point it at copies, with `HOME` changed too because of the global list: `cargo build && HOME=/tmp/x target/debug/todoz` (cargo itself needs the real `HOME`).
+**Running the app edits real files.** Opening a file, including by moving through the sidebar or just starting up, removes its blank lines on disk. So try a build with `mise run dev`, never `dev:live`. It changes `HOME` too, because of the global list. Add cases to `dev/run-with-made-up-todos`.
 
 ## Architecture
 

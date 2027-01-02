@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Runs todoz on a home folder of made-up repos, made again each time, so that nothing real is edited.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --locked
+home="$PWD/target/made-up-home"
+rm -rf "$home"
+
+todo() {
+    mkdir -p "$home/$1/.git"
+    cat > "$home/$1/.todo.md"
+}
+
+todo Git/garden <<'TODO'
+fix the gate
+	new hinges
+		the old ones are 75 mm
+	paint it
+buy milk
+	oat, not almond
+
+plant garlic, which wants a cold spell to split into cloves, so it has to be in the ground well before the end of the year
+TODO
+todo Git/spaces <<'TODO'
+indented with spaces
+  like this
+  - [ ] and with markdown in it
+TODO
+todo Git/wide-characters <<'TODO'
+👩‍👩‍👧‍👦 plan the weekend
+買い物に行く
+	牛乳
+café, naïve, Ångström
+TODO
+seq 1 200 | sed 's/^/thing to do number /' | todo Git/two-hundred-todos
+todo Git/nothing-to-do < /dev/null
+mkdir -p "$home/Git/no-todo-file-yet/.git"
+echo "call the bank" > "$home/.todo.md"
+
+# As on a real computer, so that there is no warning about it
+mkdir -p "$home/.config/git"
+echo ".todo.md" > "$home/.config/git/ignore"
+
+exec env -u XDG_CONFIG_HOME -u TODOZ_ROOT HOME="$home" target/debug/todoz "$@"

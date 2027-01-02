@@ -68,7 +68,8 @@ Hold `Shift` while dragging to select text as you normally would.
 ```sh
 mise install
 mise run setup   # install the pre-commit hooks
-mise run dev     # run from source
+mise run dev     # run from source, on made-up todos
+mise run dev:live   # run from source, on your real ones
 mise run check   # format, lint and test
 mise run bump    # release the next version
 ```

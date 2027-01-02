@@ -11,8 +11,13 @@ description = "Install the pre-commit hooks"
 run = "prek install"
 
 [tasks.dev]
-description = "Run from source"
-run = "cargo run"
+description = "Run from source on made-up todos, which start afresh each time"
+run = "dev/run-with-made-up-todos"
+raw = true
+
+[tasks."dev:live"]
+description = "Run from source on your real todos, which it edits"
+run = "cargo run --"
 raw = true
 
 [tasks.build]
